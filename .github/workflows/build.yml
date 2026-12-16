@@ -142,8 +142,12 @@ jobs:
           restore-keys: vcpkg-ios-
       - name: vcpkg
         run: |
-          git clone https://github.com/microsoft/vcpkg
-          git -C vcpkg checkout -q "$VCPKG_COMMIT"
+          # A whole clone (vcpkg.json's baseline needs the history), retried: a clone can be cut off half way.
+          for i in 1 2 3 4; do
+            rm -rf vcpkg
+            git clone -q https://github.com/microsoft/vcpkg && git -C vcpkg checkout -q "$VCPKG_COMMIT" && break
+            [ $i = 4 ] && exit 1; sleep $((i * 20))
+          done
           # GitHub's release downloads fail now and then, a retry gets through.
           for i in 1 2 3 4; do vcpkg/bootstrap-vcpkg.sh -disableMetrics && break; [ $i = 4 ] && exit 1; sleep $((i * 20)); done
           mkdir -p vcpkg-cache
