@@ -4,8 +4,18 @@
 the game, a photo camera, bots, and LAN and online play. GitHub builds the app for you, for free, and you can do
 it all from your phone. The game itself is free: the app downloads it on its first start.
 
-<!-- Screenshots go here (docs/screenshots/): a few from the game on a phone, and one of the touch controls
-     with the MENU tray open, in the same layout as the Silent Hill builders' READMEs. -->
+<p align="center"><img src="docs/screenshots/selfie-face3.jpg" alt="A CAMERA group selfie on CTF-Face3: the player in red armour holds the phone out, seven bots pose behind him in front of a sandstone pyramid under a starry space sky." width="100%"></p>
+
+<p align="center">
+<img src="docs/screenshots/selfie-torlan.jpg" alt="A CAMERA group selfie on ONS-Torlan: the player and six red and blue team bots wave and pose on the grass, with palm trees and an Onslaught power node behind them." width="49%">
+<img src="docs/screenshots/torlan-goliath.jpg" alt="Third-person view of the player driving a Goliath tank on ONS-Torlan, past a power node and palm trees, with smoke from a nearby fight." width="49%">
+<img src="docs/screenshots/deck17-fight-hud.jpg" alt="First-person firefight with the game's HUD on DM-Deck17: bots jump and shoot around a crate block in a large industrial hangar." width="49%">
+<img src="docs/screenshots/face3-action-freeze.jpg" alt="An Action Freeze view on CTF-Face3: the camera looks past carved Egyptian columns at the player running up the temple's lit staircase." width="49%">
+<img src="docs/screenshots/face3-hud.jpg" alt="First-person view with the game's HUD on CTF-Face3: an assault rifle in hand, facing the pyramid's columned entrance with palm trees and a space sky." width="49%">
+<img src="docs/screenshots/face3-oasis.jpg" alt="A scenic view on CTF-Face3: a turquoise oasis pool in the sand below a stone pyramid, palm trees and a glowing blue horizon in space." width="49%">
+</p>
+
+<sub>Real screenshots: this port running on a computer with the free game files, so they show the game without the touch buttons. The two group selfies were taken with the port's own CAMERA.</sub>
 
 **[Make it now](#make-it)** · [What you need](#what-you-need) · [Installing](#installing) · [The game files](#the-game-files) · [Playing](#playing)
 
