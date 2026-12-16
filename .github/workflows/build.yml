@@ -1,0 +1,215 @@
+# Builds UT2004 for iPhone in your own copy of this repo. See README.md.
+#
+# This repo holds no game and no engine code. The run checks out the iPhone port's public source
+# (github.com/sithewok13-dev/UT2004, at the commit below), builds it on GitHub's Mac exactly as the
+# port's own CI does, and puts UT2004.ipa in this repo's "app" release. Nothing of the game goes in:
+# the app gets the game files itself on its first start (a free download), or you copy them in.
+#
+# The first run builds two big parts once (ANGLE, about 15 minutes, and the libraries, vcpkg) and
+# saves them in this repo's Actions cache, so later runs are much quicker.
+name: Build UT2004 for iPhone
+on:
+  workflow_dispatch:
+    inputs:
+      port_ref:
+        description: "Which version of the iPhone port to build. Leave it as it is, unless you were told to put in another one."
+        default: "a7befc002939433e5789a6aaf793293de6993ea0"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+env:
+  PORT_REPO: sithewok13-dev/UT2004
+  # The same values as the port's .github/workflows/ci.yml at that commit.
+  VCPKG_COMMIT: 4702e381dbbd9b54d3f7e1eb565cd8981c1814cd
+  VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+  VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg-cache,readwrite
+  ANGLE_REV: 4b7308a36376199c095ccb0ab69b773daa8b9fbe
+  ANGLE_CACHE_VERSION: v1
+  ANGLE_IOS_DEPLOYMENT_TARGET: '18.0'
+
+jobs:
+  app:
+    runs-on: macos-15
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Get the port's source
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.PORT_REPO }}
+          ref: ${{ inputs.port_ref }}
+          path: port
+          submodules: true
+          # The app's build number counts the commits.
+          fetch-depth: 0
+
+      - name: Check the source has the iPhone port
+        run: |
+          [ -f port/iOS/CMakeLists.txt ] || { echo "::error::That version of the port has no iPhone app. Run the build again with the version box left as it was."; exit 1; }
+          echo "Building $PORT_REPO at $(git -C port rev-parse HEAD)"
+          xcodebuild -version
+
+      - name: Build tools
+        # Some vcpkg ports build with autotools.
+        run: brew install ninja pkg-config autoconf automake libtool
+
+      - name: Restore ANGLE
+        id: angle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: angle-prebuilt
+          key: angle-ios-arm64-${{ env.ANGLE_REV }}-ios${{ env.ANGLE_IOS_DEPLOYMENT_TARGET }}-${{ env.ANGLE_CACHE_VERSION }}
+      - name: Free disk space for ANGLE
+        if: steps.angle-cache.outputs.cache-hit != 'true'
+        run: |
+          df -h /
+          sudo rm -rf ~/Library/Android /usr/local/share/dotnet ~/.dotnet /usr/local/lib/node_modules || true
+          df -h /
+      - name: Build ANGLE (first run only)
+        if: steps.angle-cache.outputs.cache-hit != 'true'
+        run: |
+          set -ex
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$RUNNER_TEMP/depot_tools"
+          export PATH="$RUNNER_TEMP/depot_tools:$PATH"
+          mkdir -p "$RUNNER_TEMP/angle" && cd "$RUNNER_TEMP/angle"
+          git init -q
+          git fetch --depth 1 https://github.com/google/angle "$ANGLE_REV"
+          git checkout -q FETCH_HEAD
+          cat > .gclient <<'EOF'
+          solutions = [
+            {
+              "name": ".",
+              "url": "https://chromium.googlesource.com/angle/angle.git",
+              "deps_file": "DEPS",
+              "managed": False,
+              "custom_deps": {},
+              "custom_vars": {
+                "checkout_angle_dawn_deps": False,
+              },
+            },
+          ]
+          target_os = ["ios"]
+          EOF
+          gclient sync --no-history --shallow -j8
+          df -h /
+          gn gen out/ios --args="
+            is_debug=false
+            is_component_build=false
+            symbol_level=0
+            target_os=\"ios\"
+            target_cpu=\"arm64\"
+            target_environment=\"device\"
+            ios_deployment_target=\"$ANGLE_IOS_DEPLOYMENT_TARGET\"
+            ios_enable_code_signing=false
+            angle_enable_vulkan=false
+            angle_enable_swiftshader=false
+            angle_enable_wgpu=false
+            angle_build_tests=false
+          "
+          autoninja -C out/ios libEGL libGLESv2
+          DEST="$GITHUB_WORKSPACE/angle-prebuilt"
+          mkdir -p "$DEST/out/ios"
+          cp -R include "$DEST/include"
+          cp -R out/ios/libEGL.framework out/ios/libGLESv2.framework "$DEST/out/ios/"
+          ls -la "$DEST/out/ios"/*.framework
+      - name: Save ANGLE
+        # At once, so a later failure doesn't throw the slow build away.
+        if: steps.angle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: angle-prebuilt
+          key: ${{ steps.angle-cache.outputs.cache-primary-key }}
+      - name: Use ANGLE
+        run: |
+          for f in libEGL libGLESv2; do
+            file "angle-prebuilt/out/ios/$f.framework/$f"
+            otool -l "angle-prebuilt/out/ios/$f.framework/$f" | grep -A4 LC_BUILD_VERSION | grep -E 'platform|minos' || true
+          done
+          echo "ANGLE_ROOT=$GITHUB_WORKSPACE/angle-prebuilt" >> "$GITHUB_ENV"
+
+      - name: vcpkg cache
+        uses: actions/cache@v4
+        with:
+          path: vcpkg-cache
+          key: vcpkg-ios-${{ env.VCPKG_COMMIT }}-${{ hashFiles('port/vcpkg.json', 'port/triplets/**', 'port/ports/**') }}
+          restore-keys: vcpkg-ios-
+      - name: vcpkg
+        run: |
+          git clone https://github.com/microsoft/vcpkg
+          git -C vcpkg checkout -q "$VCPKG_COMMIT"
+          # GitHub's release downloads fail now and then, a retry gets through.
+          for i in 1 2 3 4; do vcpkg/bootstrap-vcpkg.sh -disableMetrics && break; [ $i = 4 ] && exit 1; sleep $((i * 20)); done
+          mkdir -p vcpkg-cache
+
+      - name: Configure
+        working-directory: port
+        run: cmake --preset ios-arm64
+      - name: Build
+        working-directory: port
+        # A download now and then fails; a second try only repeats what failed.
+        run: cmake --build --preset ios-arm64-release || { sleep 60 && cmake --build --preset ios-arm64-release; }
+
+      - name: Check the app draws with ANGLE
+        # The gl* calls must go to ANGLE's libGLESv2, never to Apple's OpenGL ES.
+        working-directory: port
+        run: |
+          APP=$(find build/ios-arm64 -name 'UT2004.app' -type d -path '*Release*' | head -1)
+          [ -n "$APP" ] || APP=$(find build/ios-arm64 -name '*.app' -type d | grep -v ipa | head -1)
+          BIN="$APP/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")"
+          LIBS=$(otool -L "$BIN")
+          echo "$LIBS"
+          ls "$APP/Frameworks"
+          if echo "$LIBS" | grep -q 'OpenGLES.framework'; then echo "Apple's OpenGL ES is linked"; exit 1; fi
+          echo "$LIBS" | grep -q '@rpath/libGLESv2.framework'
+          SYMS=$(nm -m "$BIN" | grep ' _glDrawElements ' || true)
+          echo "$SYMS"
+          echo "$SYMS" | grep -q 'from libGLESv2'
+
+      - name: Stamp the build and check it holds no game content
+        # The build stamp under the open MENU tray ("build 3 · Dec 16") reads these two keys.
+        run: |
+          [ -f port/build/ios-arm64/UT2004.ipa ] || { echo "::error::The build made no UT2004.ipa"; exit 1; }
+          rm -rf ipa && mkdir ipa && cd ipa
+          unzip -q ../port/build/ios-arm64/UT2004.ipa
+          day=$(date -u +%F); echo "SW_BUILD_DATE=$day" >> "$GITHUB_ENV"
+          /usr/libexec/PlistBuddy -c "Add :SWBuildNumber string $GITHUB_RUN_NUMBER" -c "Add :SWBuildDate string $day" \
+            Payload/UT2004.app/Info.plist
+          # Only the port's own System and script files may be in the app, never the game's content.
+          if find Payload -type d \( -name Maps -o -name Textures -o -name Sounds -o -name Music -o -name StaticMeshes -o -name Animations \) | grep .; then
+            echo "::error::Game content found in the app"; exit 1
+          fi
+          if find Payload -type f \( -iname '*.ut2' -o -iname '*.utx' -o -iname '*.uax' -o -iname '*.usx' -o -iname '*.ukx' -o -iname '*.ogg' \) | grep .; then
+            echo "::error::Game content found in the app"; exit 1
+          fi
+          # zip keeps the executable bit, which the device needs.
+          zip -qry ../UT2004.ipa Payload
+          cd .. && rm -rf ipa
+          echo "UT2004.ipa: $(du -h UT2004.ipa | cut -f1)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UT2004-ipa
+          path: UT2004.ipa
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Put UT2004.ipa in the "app" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Build $GITHUB_RUN_NUMBER · $SW_BUILD_DATE. Download UT2004.ipa and open it in SideStore, Feather, AltStore or Sideloadly to install it."
+          gh release view app -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create app -R "$GITHUB_REPOSITORY" --title "UT2004 app" --notes "$NOTES"
+          gh release upload app UT2004.ipa --clobber -R "$GITHUB_REPOSITORY"
+          gh release edit app -R "$GITHUB_REPOSITORY" --notes "$NOTES"
+          {
+            echo "## Done"
+            echo "- **The app:** ${{ github.server_url }}/${{ github.repository }}/releases/tag/app"
+          } >> "$GITHUB_STEP_SUMMARY"
