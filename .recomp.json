@@ -1,0 +1,31 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Unreal Tournament 2004",
+  "system": "PC (Windows)",
+  "type": "port",
+  "project": "UT2004 for iOS (build your own)",
+  "status": "released",
+  "targets": [
+    "iOS"
+  ],
+  "toolchain": "UT2004 Modernized",
+  "approach": "K-Adam's UT2004 Modernized (the game's own engine on SDL and OpenGL ES) built for iPhone with touch controls, made by a GitHub Actions builder in the player's own copy",
+  "maintainers": [
+    {
+      "name": "sithewok13-dev",
+      "link": "https://github.com/sithewok13-dev"
+    }
+  ],
+  "links": [
+    {
+      "label": "Install page",
+      "url": "https://sithewok13-dev.github.io/ut2004/"
+    }
+  ],
+  "tags": [
+    "iphone",
+    "touch-controls",
+    "builder"
+  ],
+  "notes": "No IPA is published: players build the app for free in their own copy of the builder. The game files are the free re-release; the app downloads them on first start. Touch controls, weapon wheel, photo camera with group selfies, bots, LAN and online play. New and little tested."
+}
